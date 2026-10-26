@@ -187,19 +187,36 @@ class RobotVisitorVariableDefinitions(ModelVisitor):
         (var_name, var_type) = self._parse_var_name(name)
 
         name_normalized = normalize_variable_name(var_name)
+        new_location = (defined_in.as_posix(), defined_at_line, defined_in_type)
+
+        extra_definitions: list[tuple[str, int | None, VariableDefinedInType]] = []
         if name_normalized in self.variables:
             var_def = self.variables[name_normalized]
+            existing_location = (
+                var_def.defined_in,
+                var_def.defined_at_line,
+                var_def.defined_in_type,
+            )
 
-            if var_def.defined_in_type in (
+            keep_existing = var_def.defined_in_type in (
                 "variables_section",
                 "variable_file",
-            ):
-                # Existing def is from primary source. Keep
+            ) or var_def.defined_in_type == defined_in_type
+
+            if keep_existing:
+                # Existing def wins as primary. Still record the new location so it is not
+                # silently dropped: the same variable name may be (re)defined in multiple
+                # files and each of those definitions can independently be unused.
+                is_new_location = new_location != existing_location
+                if is_new_location and new_location not in var_def.extra_definitions:
+                    var_def.extra_definitions.append(new_location)
                 return
 
-            if var_def.defined_in_type == defined_in_type:
-                # Existing def is from equal source. Keep
-                return
+            # New definition takes over as primary. Keep the previous primary location so it
+            # is still reported instead of being discarded.
+            extra_definitions = [*var_def.extra_definitions]
+            if existing_location not in extra_definitions:
+                extra_definitions.append(existing_location)
 
         self.variables[name_normalized] = VariableData(
             name=var_name,
@@ -211,6 +228,7 @@ class RobotVisitorVariableDefinitions(ModelVisitor):
             defined_in=defined_in.as_posix(),
             defined_at_line=defined_at_line,
             value=value,
+            extra_definitions=extra_definitions,
         )
 
     def _parse_var_name(self, name: str) -> tuple[str, str | None]:

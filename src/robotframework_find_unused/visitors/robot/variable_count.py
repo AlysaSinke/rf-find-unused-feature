@@ -349,7 +349,7 @@ class RobotVisitorVariableUses(ModelVisitor):
             len(candidates) > 1
             and self._is_runtime_selector_template(template_var_name)
             and (
-                prefix != ""
+                not is_fully_dynamic
                 or formatted_var.startswith(("@{", "&{"))
             )
         )
@@ -363,8 +363,9 @@ class RobotVisitorVariableUses(ModelVisitor):
         )
 
         # Runtime selector templates are commonly configured per profile/run.
-        # For prefixed branch names (e.g. REPORT_PATH_${ENTITY}), count all
-        # matching branches instead of narrowing to partial context literals.
+        # For branch names with a static part (e.g. REPORT_PATH_${ENTITY} or
+        # ${ENTITY}_REPORT_PATH), count all matching branches instead of
+        # narrowing to the branch the current configuration happens to select.
         if is_runtime_branch_selector:
             return candidates
 

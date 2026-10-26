@@ -178,27 +178,37 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
         else:
             unused_variables = [var for var in counted_variables if var.use_count == 0]
 
-            click.echo(f"Found {len(unused_variables)} unused variables:")
+            click.echo(f"Found {_count_definition_locations(unused_variables)} unused variables:")
             self._echo_variables_by_file(unused_variables)
 
         unused_variables = [var for var in counted_variables if var.use_count == 0]
-        exit_code = len(unused_variables)
+        exit_code = _count_definition_locations(unused_variables)
         sys.exit(min(exit_code, 200))
 
     def _echo_variables_by_file(self, variables: list[VariableData]) -> None:
-        """Print variables grouped by the file they are defined in"""
-        by_file: dict[str, list[VariableData]] = {}
-        for var in variables:
-            file_path = to_relative_path(self._source_path(), Path(var.defined_in))
-            by_file.setdefault(file_path, []).append(var)
+        """
+        Print variables grouped by the file they are defined in.
 
-        for file_path, file_variables in sorted(by_file.items()):
+        A variable name can be (re)defined in multiple files (e.g. the same locator name
+        in several variable files). Every definition site is printed, not just the first one
+        encountered, so duplicate-but-unused definitions are not silently hidden.
+        """
+        by_file: dict[str, list[tuple[VariableData, int | None]]] = {}
+        for var in variables:
+            for defined_in, defined_at_line, _defined_in_type in _all_definition_locations(var):
+                file_path = to_relative_path(self._source_path(), Path(defined_in))
+                by_file.setdefault(file_path, []).append((var, defined_at_line))
+
+        for file_path, file_entries in sorted(by_file.items()):
             click.echo(INDENT + click.style(file_path, fg="bright_cyan"))
 
-            for var in sorted(file_variables, key=_sort_by_line_then_name):
+            for var, defined_at_line in sorted(
+                file_entries,
+                key=lambda entry: _sort_by_line_then_name(entry[1], entry[0].normalized_name),
+            ):
                 line = ""
-                if var.defined_at_line is not None:
-                    line = click.style(f"{var.defined_at_line}: ", fg="bright_black")
+                if defined_at_line is not None:
+                    line = click.style(f"{defined_at_line}: ", fg="bright_black")
 
                 click.echo(INDENT + INDENT + line + pretty_variable(var))
 
@@ -224,7 +234,19 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
         click.echo()
 
 
-def _sort_by_line_then_name(var: VariableData) -> tuple[int, str]:
+def _all_definition_locations(
+    var: VariableData,
+) -> list[tuple[str, int | None, str]]:
+    """All definition sites for a variable: its primary location plus any duplicates."""
+    primary = (var.defined_in, var.defined_at_line, var.defined_in_type)
+    return [primary, *var.extra_definitions]
+
+
+def _count_definition_locations(variables: list[VariableData]) -> int:
+    return sum(len(_all_definition_locations(var)) for var in variables)
+
+
+def _sort_by_line_then_name(line: int | None, name: str) -> tuple[int, str]:
     """Sort by definition line. Variables without a known line go last."""
-    line = var.defined_at_line if var.defined_at_line is not None else sys.maxsize
-    return (line, var.normalized_name)
+    sort_line = line if line is not None else sys.maxsize
+    return (sort_line, name)

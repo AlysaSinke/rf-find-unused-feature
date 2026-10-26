@@ -1,0 +1,11 @@
+Discovering files in `./robot_test_data` using Robocop config...
+Gathering variables definitions...
+[ DONE ] Found 2 unique non-local variables definitions
+Counting variable usage...
+[ DONE ] Found 1 variable uses of gathered variables
+
+Found 2 unused variables:
+    ./page_one.yaml
+        1: ${widget label}
+    ./page_two.yaml
+        1: ${widget label}

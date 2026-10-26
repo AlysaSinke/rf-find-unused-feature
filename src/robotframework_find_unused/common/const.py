@@ -1,6 +1,6 @@
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypeAlias
 
@@ -65,6 +65,13 @@ class VariableData(VariableValue):
     defined_in_type: VariableDefinedInType
     defined_in: str
     defined_at_line: int | None = None
+    extra_definitions: list[tuple[str, int | None, VariableDefinedInType]] = field(
+        default_factory=list,
+    )
+    """Additional definition sites sharing this variable's normalized name (e.g. the same
+    locator name redefined in another variable file). These are never deduplicated away so
+    every unused definition can still be reported, even when multiple files define the same
+    variable name."""
 
 
 @dataclass

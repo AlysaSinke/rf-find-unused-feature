@@ -217,7 +217,7 @@ My Keyword
     assert variables[normalize_variable_name("${B_EXTRA}")].use_count == 0
 
 
-def test_dynamic_template_with_conflicting_selector_counts_resolved_candidate(
+def test_dynamic_template_with_runtime_selector_counts_all_branches(
     tmp_path: Path,
 ):
     robot_file = tmp_path / "env_selector.resource"
@@ -245,7 +245,9 @@ My Keyword
     visitor.visit(model)
 
     assert variables[normalize_variable_name("${ENV}")].use_count == 1
-    assert variables[normalize_variable_name("${ENV2_USER}")].use_count == 0
+    # The selector only resolves to one branch for the current configuration,
+    # but every branch is reachable with another configuration.
+    assert variables[normalize_variable_name("${ENV2_USER}")].use_count == 1
     assert variables[normalize_variable_name("${ENV1_USER}")].use_count == 1
 
 
@@ -796,6 +798,41 @@ Copy Expected File
     assert variables[normalize_variable_name("${ENTITY}")].use_count == 1
     assert variables[normalize_variable_name("${REPORT_PATH_ALPHA}")].use_count == 1
     assert variables[normalize_variable_name("${REPORT_PATH_BETA}")].use_count == 1
+
+
+def test_dynamic_scalar_template_with_leading_runtime_selector_counts_candidates(
+    tmp_path: Path,
+):
+    robot_file = tmp_path / "runtime_branch_suffix.resource"
+    robot_file.write_text(
+        """
+*** Keywords ***
+Use Branch Number
+    VAR    ${number} =    ${${ENTITY}_ACCOUNT_NUMBER}
+""".lstrip(),
+        encoding="utf8",
+    )
+
+    model = parse_robot_file(robot_file)
+
+    variables = {
+        normalize_variable_name("${ENTITY}"): _make_variable_with_value(
+            "${ENTITY}",
+            "ALPHA",
+        ),
+        normalize_variable_name("${ALPHA_ACCOUNT_NUMBER}"): _make_variable(
+            "${ALPHA_ACCOUNT_NUMBER}",
+        ),
+        normalize_variable_name("${BETA_ACCOUNT_NUMBER}"): _make_variable(
+            "${BETA_ACCOUNT_NUMBER}",
+        ),
+    }
+
+    visitor = RobotVisitorVariableUses(variables)
+    visitor.visit(model)
+
+    assert variables[normalize_variable_name("${ALPHA_ACCOUNT_NUMBER}")].use_count == 1
+    assert variables[normalize_variable_name("${BETA_ACCOUNT_NUMBER}")].use_count == 1
 
 
 def test_dynamic_list_template_with_resolved_runtime_selector_counts_candidates(

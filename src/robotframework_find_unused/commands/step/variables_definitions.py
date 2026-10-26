@@ -61,6 +61,7 @@ def _resolve_vars_in_var_name(variables: dict[str, VariableData]) -> dict[str, V
             defined_in=var.defined_in,
             defined_at_line=var.defined_at_line,
             value=var.value,
+            extra_definitions=var.extra_definitions,
         )
 
         all_used_vars = all_used_vars + used_vars
