@@ -284,31 +284,21 @@ def variables(
 
     Limitation 2: Variables with variables in their name are not always counted.
 
-    When using or defining a variable, the variable name can contain other variables. The most
-    common usecases are supported but there are a lot of possible complexity which is not supported.
+    Dynamic names are resolved from simple scalar values, feature-table literals, and captured
+    embedded arguments. Multiple selectors in a keyword use combinations captured from the same
+    call, rather than every possible combination of independently captured values.
 
-    Variables in variable names are only counted when:
-
-    \b
-    - None of the involved variables are limited by limitation 1.
-    - All nested variables are single-line scalar variables.
-      - No lists (e.g. `@{example}`)
-      - No dicts (e.g. `&{example}`)
-      - No multi-line string definitions
-    - No extended variable syntax.
-
-    Example: ${hello_${place.lower()}} uses extended variable syntax and is therefore ignored.
-    Because of this, the variable ${hello_world} will be falsely flagged as unused.
+    Straight-line, single-assignment local scalar VAR aliases can compose selectors even though
+    those local variables are not themselves reported as global definitions.
 
     \b
-        *** Variables ***
-        ${hello_world}    Hello World!
-        ${place}          WORLD
+        VAR    ${choice_key}    ${ENV}_${ENTITY}
+        Log    ${OPTION_${choice_key}}
 
-    \b
-        *** Keywords ***
-        My Amazing Keyword
-            Log    ${hello_${place.lower()}}
+    Reassigned or conditional aliases, arbitrary keyword return values, and complex Python
+    expressions are not fully inferred and can still cause false positives. Runtime selectors
+    such as ENV, ENTITY, and month conservatively keep matching branch families in use, even
+    when only one branch is selected by the current configuration.
 
     ----------
 

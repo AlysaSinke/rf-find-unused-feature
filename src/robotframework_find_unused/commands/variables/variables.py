@@ -11,6 +11,9 @@ from robotframework_find_unused.commands.step.variables_count_uses import step_c
 from robotframework_find_unused.commands.step.variables_definitions import (
     step_get_variable_definitions,
 )
+from robotframework_find_unused.commands.step.variables_narrow_duplicate_uses import (
+    step_narrow_duplicate_variable_uses,
+)
 from robotframework_find_unused.common.const import VariableData
 from robotframework_find_unused.common.normalize import normalize_variable_name
 from robotframework_find_unused.common.pythonpath import apply_pythonpath
@@ -50,6 +53,12 @@ def command_variables(options: "VariableOptions", reporter: "VariableReporter") 
         file_paths,
         variables,
         reporter=reporter,
+    )
+
+    variables = step_narrow_duplicate_variable_uses(
+        file_paths,
+        Path(options.source_path),
+        variables,
     )
 
     reporter.on_command_end(variables)

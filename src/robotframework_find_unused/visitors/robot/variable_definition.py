@@ -1,3 +1,4 @@
+import contextlib
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,6 +11,7 @@ from robot.api.parsing import (
 from robotframework_find_unused.common.const import VariableData, VariableDefinedInType
 from robotframework_find_unused.common.impossible_state_error import ImpossibleStateError
 from robotframework_find_unused.common.normalize import (
+    normalize_file_path,
     normalize_keyword_name,
     normalize_variable_name,
 )
@@ -50,6 +52,7 @@ class RobotVisitorVariableDefinitions(ModelVisitor):
         self.discovered_files = discovered_files or set()
         self.reporter = reporter
         self.variables = {}
+        self.imported_variable_file_ids: set[str] = set()
         super().__init__()
 
     def visit_File(self, node: "File"):  # noqa: N802
@@ -99,6 +102,7 @@ class RobotVisitorVariableDefinitions(ModelVisitor):
             )
             if import_path:
                 variable_file_path = Path(import_path.path)
+                self.imported_variable_file_ids.add(normalize_file_path(variable_file_path))
                 self._import_variable_file(variable_file_path, node.args)
         except Exception as e:  # noqa: BLE001
             from_path = to_relative_path(self.root_directory, self.current_working_file)
@@ -145,6 +149,23 @@ class RobotVisitorVariableDefinitions(ModelVisitor):
             node.value,
             node.lineno,
         )
+
+    # def register_orphaned_variable_file(self, path: Path) -> None:
+    #     """
+    #     Register variables from a data file that is never imported by any `Variables` setting.
+
+    #     Such a file's variables can never be used, so they must still be reported instead of
+    #     being silently skipped because no import statement discovered them.
+    #     """
+    #     if normalize_file_path(path) in self.imported_variable_file_ids:
+    #         return
+
+    #     # Unlike a real `Variables` import, nothing in the project actually declared intent to
+    #     # use this file as a variable file (e.g. it could be an unrelated YAML/JSON config
+    #     # file such as an Ansible playbook). Skip it silently instead of surfacing a
+    #     # misleading import error to the user.
+    #     with contextlib.suppress(Exception):
+    #         self._import_variable_file(path, ())
 
     def _import_variable_file(self, import_path: Path, import_args: tuple[str, ...]) -> None:
         """

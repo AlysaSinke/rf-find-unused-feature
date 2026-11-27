@@ -2,6 +2,7 @@ from pathlib import Path
 
 from robotframework_find_unused.commands.step.file_types import filter_robot_like_files
 from robotframework_find_unused.common.const import VariableData
+from robotframework_find_unused.common.normalize import normalize_file_path
 from robotframework_find_unused.parse.parse_feature_table import (
     get_feature_table_cells,
     get_feature_table_selector_value_map,
@@ -19,9 +20,9 @@ def step_count_variable_uses(
     variable_defs: dict[str, VariableData],
     *,
     reporter: VariableReporter,
-):
+) -> list[VariableData]:
     """
-    Walk through all robot files to count keyword uses and show progress
+    Walk through all Robot-like files to count variable uses and show progress
     """
     reporter.on_count_variable_uses_start(file_paths, variable_defs)
 
@@ -30,7 +31,10 @@ def step_count_variable_uses(
     feature_selector_literals = _get_feature_selector_literals(robot_like_file_paths)
     context_collector = _collect_dynamic_context_literals(robot_like_file_paths)
 
-    visitor = RobotVisitorVariableUses(variable_defs)
+    visitor = RobotVisitorVariableUses(
+        variable_defs,
+        selector_context_rows=context_collector.get_selector_context_rows(),
+    )
     for selector_name, selector_values in feature_selector_literals.items():
         visitor.register_selector_context_literals(selector_name, selector_values)
     for selector_name, selector_values in (
@@ -48,22 +52,17 @@ def step_count_variable_uses(
 
 
 def _count_feature_table_variable_uses(
-    table_cells: list[str],
+    table_cells: dict[Path, list[str]],
     visitor: RobotVisitorVariableUses,
 ) -> None:
-    if len(table_cells) == 0:
-        return
+    for feature_file, cells in table_cells.items():
+        visitor.current_working_file = normalize_file_path(feature_file)
+        visitor.count_used_vars_in_strings(cells)
 
-    visitor.count_used_vars_in_strings(table_cells)
 
-
-def _get_feature_table_cells(file_paths: list[Path]) -> list[str]:
+def _get_feature_table_cells(file_paths: list[Path]) -> dict[Path, list[str]]:
     feature_files = [p for p in file_paths if p.suffix.lower() == ".feature"]
-    table_cells: list[str] = []
-    for feature_file in feature_files:
-        table_cells.extend(get_feature_table_cells(feature_file))
-
-    return table_cells
+    return {feature_file: get_feature_table_cells(feature_file) for feature_file in feature_files}
 
 
 def _get_feature_selector_literals(file_paths: list[Path]) -> dict[str, list[str]]:

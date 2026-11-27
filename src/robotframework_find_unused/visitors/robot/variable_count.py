@@ -1,14 +1,20 @@
+import ast
 import re
+from collections import Counter
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from robot.api.parsing import (
+    KeywordCall,
     ModelVisitor,
+    Token,
     Variable,
 )
+from robot.parsing.model.statements import Statement
 
-from robotframework_find_unused.common.const import VariableData
+from robotframework_find_unused.common.const import UNKNOWN_USE_FILE_ID, VariableData
 from robotframework_find_unused.common.normalize import (
+    normalize_file_path,
     normalize_keyword_name,
     normalize_variable_name,
 )
@@ -20,12 +26,13 @@ from robotframework_find_unused.resolve.resolve_variables import (
 
 if TYPE_CHECKING:
     from robot.api.parsing import (
-        Keyword,
         Arguments,
+        File,
         For,
         If,
-        KeywordCall,
+        Keyword,
         TemplateArguments,
+        TestCase,
         Var,
         VariableSection,
         While,
@@ -50,12 +57,99 @@ class RobotVisitorVariableUses(ModelVisitor):
         r"^[\$@&%]\{(.*)\$\{([^{}]+)\}(.*)\}$",
     )
 
-    def __init__(self, variable_defs: dict[str, VariableData]) -> None:
+    def __init__(
+        self,
+        variable_defs: dict[str, VariableData],
+        *,
+        selector_context_rows: dict[tuple[str, str], list[dict[str, str]]] | None = None,
+    ) -> None:
         self.variables = variable_defs
+        self.current_working_file: str | None = None
+        self.current_keyword: str = ""
+        self.local_aliases: dict[str, str] = {}
+        self.alias_lines: set[int] = set()
+        self.selector_context_rows: dict[tuple[str, str], list[dict[str, str]]] = (
+            selector_context_rows if selector_context_rows is not None else {}
+        )
         self.context_literals_normalized: set[str] = set()
         self.selector_context_literals_normalized: dict[str, set[str]] = {}
         self.selector_context_literals_all_normalized: set[str] = set()
         super().__init__()
+
+    def visit_File(self, node: "File"):  # noqa: N802
+        """Keep track of the current working file"""
+        if node.source is not None:
+            self.current_working_file = normalize_file_path(node.source)
+
+        return self.generic_visit(node)
+
+    def visit_Keyword(self, node: "Keyword") -> None:  # noqa: N802
+        """Keep local selector aliases inside their defining keyword."""
+        self._visit_local_scope(node)
+
+    def visit_TestCase(self, node: "TestCase") -> None:  # noqa: N802
+        """Keep local selector aliases inside their defining test."""
+        self._visit_local_scope(node)
+
+    def _visit_local_scope(self, node: "Keyword | TestCase") -> None:
+        previous: tuple[str, dict[str, str], set[int]] = (
+            self.current_keyword,
+            self.local_aliases,
+            self.alias_lines,
+        )
+        self.current_keyword = normalize_keyword_name(node.name)
+        self.local_aliases = {}
+        self.alias_lines = self._find_alias_lines(node)
+        try:
+            self.generic_visit(node)
+        finally:
+            self.current_keyword, self.local_aliases, self.alias_lines = previous
+
+    def _find_alias_lines(self, node: "Keyword | TestCase") -> set[int]:
+        """Only infer straight-line scalar aliases with a single assignment."""
+        writes: Counter[str] = Counter()
+        for child in ast.walk(node):
+            if not isinstance(child, Statement):
+                continue
+            values: list[str] = [
+                token.value.rstrip(" =") for token in child.get_tokens(Token.VARIABLE, Token.ASSIGN)
+            ]
+            if isinstance(child, KeywordCall) and child.args:
+                keyword: str = normalize_keyword_name(child.keyword).removeprefix("builtin.")
+                if keyword in (
+                    "setlocalvariable",
+                    "settestvariable",
+                    "setsuitevariable",
+                    "setglobalvariable",
+                ):
+                    values.append(child.args[0])
+            for value in values:
+                if value.startswith("${"):
+                    writes[normalize_variable_name(value)] += 1
+
+        lines: set[int] = set()
+        for statement in node.body:
+            if not isinstance(statement, Statement) or statement.get_token("VAR") is None:
+                continue
+            name = statement.get_token(Token.VARIABLE)
+            if name is not None and writes[normalize_variable_name(name.value.rstrip(" ="))] == 1:
+                lines.add(statement.lineno)
+        return lines
+
+    def _replace_local_aliases(self, text: str) -> str:
+        remaining: str = text
+        parts: list[str] = []
+        for variable in get_variables_in_string(text):
+            before, remaining = remaining.split(variable, maxsplit=1)
+            name: str = normalize_variable_name(variable)
+            replacement: str = (
+                variable
+                if self._is_runtime_selector_template(name)
+                else self.local_aliases.get(name, variable)
+            )
+            parts.extend((before, replacement))
+        parts.append(remaining)
+        return "".join(parts)
 
     def register_context_literals(self, values: Iterable[str]) -> None:
         """
@@ -184,11 +278,22 @@ class RobotVisitorVariableUses(ModelVisitor):
 
         return self.generic_visit(node)
 
-    def visit_Var(self, node: "Var"):  # noqa: N802
+    def visit_Var(self, node: "Var") -> None:  # noqa: N802
         """
         Look for used variables in values assigned with VAR syntax.
         """
         self._count_used_vars_in_args(node.value)
+
+        scope: str = node.scope.upper() if node.scope else "LOCAL"
+        if (
+            node.lineno in self.alias_lines
+            and scope == "LOCAL"
+            and node.name.startswith("${")
+            and len(node.value) == 1
+        ):
+            self.local_aliases[normalize_variable_name(node.name.rstrip(" ="))] = (
+                self._replace_local_aliases(node.value[0])
+            )
 
         return self.generic_visit(node)
 
@@ -255,7 +360,16 @@ class RobotVisitorVariableUses(ModelVisitor):
         Filter out unsupported variables and some Robot builtin stuff.
         """
         filtered = []
-        for formatted_var in variables:
+        for original_var in variables:
+            formatted_var: str = original_var
+            if self.local_aliases:
+                formatted_var = (
+                    formatted_var[:2]
+                    + self._replace_local_aliases(
+                        formatted_var[2:-1],
+                    )
+                    + formatted_var[-1:]
+                )
             var = normalize_variable_name(formatted_var)
             unresolved_template_var = var
 
@@ -274,11 +388,15 @@ class RobotVisitorVariableUses(ModelVisitor):
             for v in used_vars:
                 self._count_variable_use(v)
 
-            dynamic_candidates = self._expand_dynamic_name_candidates(
-                formatted_var,
-                unresolved_template_var,
-                var,
-            )
+            selectors: list[str] = get_variables_in_string(formatted_var[2:-1])
+            if len(selectors) > 1:
+                dynamic_candidates = self._expand_paired_selectors(formatted_var[2:-1], selectors)
+            else:
+                dynamic_candidates = self._expand_dynamic_name_candidates(
+                    formatted_var,
+                    unresolved_template_var,
+                    var,
+                )
             if len(dynamic_candidates) > 0:
                 filtered.extend(dynamic_candidates)
                 continue
@@ -401,6 +519,74 @@ class RobotVisitorVariableUses(ModelVisitor):
         # Ambiguous dynamic template with multiple possible matches and no
         # reliable selector context; avoid marking all candidates as used.
         return []
+
+    def _expand_paired_selectors(self, body: str, selectors: list[str]) -> list[str]:
+        parts: list[str] = []
+        remaining: str = body
+        names: list[str] = []
+        for selector in selectors:
+            before, remaining = remaining.split(selector, maxsplit=1)
+            parts.append(normalize_variable_name(before, strip_decoration=False))
+            names.append(normalize_variable_name(selector))
+        parts.append(normalize_variable_name(remaining, strip_decoration=False))
+
+        if all(self._is_runtime_selector_template(name) for name in names) and not any(
+            char.isalnum() for part in parts for char in part
+        ):
+            return []
+
+        scope: tuple[str, str] = (self.current_working_file or "", self.current_keyword)
+        rows: list[dict[str, str]] = self.selector_context_rows.get(scope, [])
+        patterns: set[str] = set()
+        for row in [*rows, {}]:
+            pattern: str | None = self._paired_selector_pattern(parts, names, row)
+            if pattern is not None:
+                patterns.add(pattern)
+        compiled: list[re.Pattern[str]] = [re.compile(pattern) for pattern in patterns]
+        return [
+            name for name in self.variables if any(pattern.fullmatch(name) for pattern in compiled)
+        ]
+
+    def _paired_selector_pattern(
+        self,
+        parts: list[str],
+        names: list[str],
+        row: dict[str, str],
+    ) -> str | None:
+        pattern: str = re.escape(parts[0])
+        runtime_groups: dict[str, str] = {}
+        for index, name in enumerate(names):
+            if self._is_runtime_selector_template(name):
+                if name in runtime_groups:
+                    pattern += f"(?P={runtime_groups[name]})"
+                else:
+                    group: str = f"selector_{len(runtime_groups)}"
+                    runtime_groups[name] = group
+                    pattern += f"(?P<{group}>.+?)"
+            else:
+                literal: str | None = self._selector_literal(name, row)
+                if literal is None:
+                    return None
+                pattern += re.escape(literal)
+            pattern += re.escape(parts[index + 1])
+        return pattern
+
+    def _selector_literal(self, name: str, row: dict[str, str]) -> str | None:
+        literal: str | None = row.get(name)
+        if literal is None:
+            embedded_names: set[str] = {
+                normalize_variable_name(variable)
+                for variable in get_variables_in_string(self.current_keyword)
+            }
+            if name in embedded_names or name not in self.variables:
+                return None
+            values: tuple[str, ...] = tuple(self.variables[name].value)
+            if len(values) != 1:
+                return None
+            literal = values[0]
+        if get_variables_in_string(literal) or self._pattern_feature_outline_arg.search(literal):
+            return None
+        return normalize_variable_name(literal, strip_decoration=False)
 
     def _is_runtime_selector_template(self, template_var_name: str) -> bool:
         template_var_name_normalized = normalize_variable_name(
@@ -649,6 +835,9 @@ class RobotVisitorVariableUses(ModelVisitor):
             # Unknown variable definition. Ignore
             return
         self.variables[normalized_name].use_count += 1
+        self.variables[normalized_name].used_in_files.add(
+            self.current_working_file or UNKNOWN_USE_FILE_ID,
+        )
 
 
 class RobotVisitorContextLiterals(ModelVisitor):
@@ -656,23 +845,35 @@ class RobotVisitorContextLiterals(ModelVisitor):
     Collect plain-text context literals from embedded-argument keyword calls.
     """
 
-    _embedded_patterns: list[tuple[re.Pattern, list[str]]]
+    _embedded_patterns: list[tuple[re.Pattern[str], list[str], tuple[str, str]]]
     _normalized_calls: list[str]
     _pattern_bdd_prefix = re.compile(r"^(given|when|then|and|but)\s+", re.IGNORECASE)
 
     def __init__(self) -> None:
         self._embedded_patterns = []
         self._normalized_calls = []
+        self.current_working_file: str = ""
         super().__init__()
 
-    def visit_Keyword(self, node: "Keyword"):  # noqa: N802
+    def visit_File(self, node: "File") -> None:  # noqa: N802
+        """Associate captured selector rows with the resource that defines the keyword."""
+        self.current_working_file = normalize_file_path(node.source) if node.source else ""
+        self.generic_visit(node)
+
+    def visit_Keyword(self, node: "Keyword") -> None:  # noqa: N802
+        """Collect embedded patterns with their defining scope."""
         pattern = self._build_embedded_capture_pattern(node.name)
         if pattern is not None:
-            self._embedded_patterns.append(pattern)
+            scope: tuple[str, str] = (
+                self.current_working_file,
+                normalize_keyword_name(node.name),
+            )
+            self._embedded_patterns.append((*pattern, scope))
 
         return self.generic_visit(node)
 
-    def visit_KeywordCall(self, node: "KeywordCall"):  # noqa: N802
+    def visit_KeywordCall(self, node: "KeywordCall") -> None:  # noqa: N802
+        """Collect call names with and without their BDD prefixes."""
         self._normalized_calls.append(normalize_keyword_name(node.keyword))
 
         stripped_keyword = self._pattern_bdd_prefix.sub("", node.keyword, count=1)
@@ -682,6 +883,7 @@ class RobotVisitorContextLiterals(ModelVisitor):
         return self.generic_visit(node)
 
     def get_context_literals(self) -> list[str]:
+        """Return captured literals for the existing single-selector inference."""
         values: set[str] = set()
         for literals in self.get_selector_context_literals().values():
             values.update(literals)
@@ -697,31 +899,33 @@ class RobotVisitorContextLiterals(ModelVisitor):
         `${identification ${identification}}` only resolves to the values that are really
         passed to that keyword.
         """
-        if len(self._embedded_patterns) == 0 or len(self._normalized_calls) == 0:
-            return {}
-
         values: dict[str, set[str]] = {}
+        for rows in self.get_selector_context_rows().values():
+            for row in rows:
+                for selector_name, value in row.items():
+                    values.setdefault(selector_name, set()).add(value)
+        return {name: list(literals) for name, literals in values.items()}
+
+    def get_selector_context_rows(self) -> dict[tuple[str, str], list[dict[str, str]]]:
+        """Keep values from the same call together instead of combining unrelated selector pairs."""
+        rows: dict[tuple[str, str], list[dict[str, str]]] = {}
         for call in self._normalized_calls:
-            for pattern, selector_names in self._embedded_patterns:
+            for pattern, selector_names, scope in self._embedded_patterns:
                 match = pattern.fullmatch(call)
                 if not match:
                     continue
-
-                for selector_name, value in zip(
-                    selector_names,
-                    match.groups(),
-                    strict=True,
-                ):
-                    if value == "" or selector_name == "":
-                        continue
-                    values.setdefault(selector_name, set()).add(value)
-
-        return {name: list(literals) for name, literals in values.items()}
+                row: dict[str, str] = {
+                    name: value
+                    for name, value in zip(selector_names, match.groups(), strict=True)
+                    if name and value
+                }
+                rows.setdefault(scope, []).append(row)
+        return rows
 
     def _build_embedded_capture_pattern(
         self,
         keyword_name: str,
-    ) -> tuple[re.Pattern, list[str]] | None:
+    ) -> tuple[re.Pattern[str], list[str]] | None:
         normalized = normalize_keyword_name(keyword_name)
         embedded_vars = get_variables_in_string(normalized)
         if len(embedded_vars) == 0:
@@ -738,4 +942,3 @@ class RobotVisitorContextLiterals(ModelVisitor):
         pattern += re.escape(remaining)
         pattern += "$"
         return (re.compile(pattern), selector_names)
-

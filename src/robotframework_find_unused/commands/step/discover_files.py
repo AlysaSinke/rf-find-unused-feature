@@ -8,6 +8,11 @@ from robotframework_find_unused.reporter.base.partial.discover_files import (
 
 FILE_EXTENSIONS = {"*.robot", "*.resource", "*.feature", "*.py"}
 
+# Data files that can define Robot Framework variables but are never discovered through
+# FILE_EXTENSIONS (they aren't suites/resources/libraries). Only used to find variable files
+# that are never actually imported by anything (see `step_discover_variable_data_file_paths`).
+VARIABLE_DATA_FILE_EXTENSIONS = {"*.yaml", "*.yml", "*.json"}
+
 
 def step_discover_file_paths(
     input_path: str,
@@ -19,10 +24,10 @@ def step_discover_file_paths(
     """
     reporter.on_discover_files_start(input_path)
 
-    if robocop.__version__.startswith("6.") or robocop.__version__.startswith("7."):
-        file_paths = _discover_file_paths_robocop_6_7(input_path)
+    if robocop.__version__.startswith(("6.", "7.")):
+        file_paths = _discover_file_paths_robocop_6_7(input_path, FILE_EXTENSIONS)
     else:
-        file_paths = _discover_file_paths_robocop(input_path)
+        file_paths = _discover_file_paths_robocop(input_path, FILE_EXTENSIONS)
 
     sorted_file_paths = sorted(file_paths, key=lambda f: f)
     sorted_file_paths = sorted(
@@ -43,7 +48,20 @@ def step_discover_file_paths(
     return sorted_file_paths
 
 
-def _discover_file_paths_robocop_6_7(input_path: str) -> list[Path]:
+def step_discover_variable_data_file_paths(input_path: str) -> list[Path]:
+    """
+    Get all yaml/yml/json data files in scope using the same Robocop-based discovery/excludes.
+
+    These files are never part of `file_paths` from `step_discover_file_paths` (they aren't
+    suites/resources/libraries), so this is the only way to find variable data files that
+    are never actually imported by anything.
+    """
+    if robocop.__version__.startswith(("6.", "7.")):
+        return _discover_file_paths_robocop_6_7(input_path, VARIABLE_DATA_FILE_EXTENSIONS)
+    return _discover_file_paths_robocop(input_path, VARIABLE_DATA_FILE_EXTENSIONS)
+
+
+def _discover_file_paths_robocop_6_7(input_path: str, extensions: set[str]) -> list[Path]:
     """
     Get file paths recursively with Robocop.
 
@@ -53,7 +71,6 @@ def _discover_file_paths_robocop_6_7(input_path: str) -> list[Path]:
 
     robocop_config = ConfigManager(sources=[input_path])
 
-    extensions = FILE_EXTENSIONS
     if robocop_config.default_config.file_filters:
         robocop_config.default_config.file_filters.default_include = extensions
     else:
@@ -62,7 +79,7 @@ def _discover_file_paths_robocop_6_7(input_path: str) -> list[Path]:
     return [path[0] for path in robocop_config.paths]
 
 
-def _discover_file_paths_robocop(input_path: str) -> list[Path]:
+def _discover_file_paths_robocop(input_path: str, extensions: set[str]) -> list[Path]:
     """
     Get file paths recursively with Robocop.
 
@@ -77,7 +94,7 @@ def _discover_file_paths_robocop(input_path: str) -> list[Path]:
     config_manager = ConfigManager(
         sources=[input_path],
         overwrite_config=RawConfig(
-            file_filters=RawFileFiltersOptions(default_include=list(FILE_EXTENSIONS)),
+            file_filters=RawFileFiltersOptions(default_include=list(extensions)),
         ),
     )
 

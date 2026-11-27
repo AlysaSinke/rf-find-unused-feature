@@ -140,6 +140,22 @@ uses are logged.
 robotunused variables
 ```
 
+Feature steps, data tables, and Examples tables retain their source file when resolving
+same-named variable definitions. The import graph includes feature suites, their parent
+`__init__.robot` files, transitive Resource/Variables imports, and GherkinParser's implicit
+recursive resource imports below each feature directory. Non-local values can be read by
+other resources in the same suite context, including values set with `VAR` or `Set * Variable`.
+Same-named definitions in unrelated suite contexts can still be reported separately.
+
+Dynamic variable names can combine multiple embedded arguments, such as
+`${${kind} ${state} label}`. Values captured from the same keyword call stay together:
+calling with `alpha/current` and `beta/next` does not mark `alpha/next` as used.
+Straight-line, single-assignment local scalar `VAR` aliases can also compose selectors,
+for example `${OPTION_${choice_key}}` after `VAR    ${choice_key}    ${ENV}_${ENTITY}`.
+Aliases are scoped to their keyword/test and are not inferred when reassigned or inside
+conditional blocks. Runtime selectors such as `ENV` and `ENTITY` retain the existing
+conservative treatment of matching branch families rather than only the current configuration.
+
 Unused variables are grouped by the file they are defined in. For variables defined in a variables
 section, through `VAR`/`Set * Variable`, or in a `.yaml`/`.json` variable file, the line number of
 the definition is shown as well:

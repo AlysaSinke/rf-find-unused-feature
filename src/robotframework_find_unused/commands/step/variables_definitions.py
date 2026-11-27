@@ -1,5 +1,8 @@
 from pathlib import Path
 
+from robotframework_find_unused.commands.step.discover_files import (
+    step_discover_variable_data_file_paths,
+)
 from robotframework_find_unused.commands.step.file_types import filter_keyword_definition_files
 from robotframework_find_unused.common.const import VariableData
 from robotframework_find_unused.common.normalize import normalize_variable_name
@@ -32,10 +35,28 @@ def step_get_variable_definitions(
     )
     visit_robot_files(definition_file_paths, visitor)
 
+    # _register_orphaned_variable_files(source_path, visitor)
+
     variables = _resolve_vars_in_var_name(visitor.variables)
 
     reporter.on_get_variable_definitions_end(definition_file_paths, source_path, variables)
     return variables
+
+
+# def _register_orphaned_variable_files(
+#     source_path: Path,
+#     visitor: RobotVisitorVariableDefinitions,
+# ) -> None:
+#     """
+#     Register data variable files that no `Variables` setting ever imports.
+
+#     Such files are discovered on disk but otherwise invisible: their variables are never
+#     visited through a `VariablesImport` node, so without this they'd be silently dropped from
+#     the report even though they can never be used by anything.
+#     """
+#     variable_data_file_paths = step_discover_variable_data_file_paths(str(source_path))
+#     for path in variable_data_file_paths:
+#         visitor.register_orphaned_variable_file(path)
 
 
 def _resolve_vars_in_var_name(variables: dict[str, VariableData]) -> dict[str, VariableData]:

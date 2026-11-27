@@ -136,6 +136,9 @@ class RobotVisitorFileImports(ModelVisitor):
 
         file_extension = file_path.suffix.lstrip(".").lower()
 
+        if file_extension == "feature":
+            return "SUITE"
+
         if file_extension == "robot":
             has_test_section = any(
                 isinstance(section, TestCaseSection) for section in file_node.sections

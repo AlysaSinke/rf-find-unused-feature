@@ -10,6 +10,9 @@ VERBOSE_NO = 0
 VERBOSE_SINGLE = 1
 VERBOSE_DOUBLE = 2
 
+UNKNOWN_USE_FILE_ID = "*"
+"""Sentinel file id for a variable use that cannot be attributed to a specific file."""
+
 FilterOption: TypeAlias = Literal["include", "exclude", "only"]
 
 
@@ -72,6 +75,12 @@ class VariableData(VariableValue):
     locator name redefined in another variable file). These are never deduplicated away so
     every unused definition can still be reported, even when multiple files define the same
     variable name."""
+    used_in_files: set[str] = field(default_factory=set)
+    """Normalized ids of files where a use of this variable name was found. Used to narrow
+    down which of several same-named definitions (see `extra_definitions`) are actually
+    reachable from where the variable is used, via the project's Resource/Variables import
+    graph. Contains the sentinel `UNKNOWN_USE_FILE_ID` when a use could not be attributed to
+    a specific file."""
 
 
 @dataclass
