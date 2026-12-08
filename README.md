@@ -177,9 +177,9 @@ Passing a whole dictionary to a keyword, expanding `&{widget}`, Python `$widget`
 evaluation, or an unresolved dynamic key conservatively keeps all entries in the
 dictionary (or the known subtree). Other dictionary operations are treated as whole
 dictionary uses. Feature steps and tables participate in the same entry analysis.
-`--show-count` includes entry counts, and filters and ignores apply to entries too.
+`--show-count` includes entry counts, and filters apply to entries too.
 To match literal brackets in glob patterns, escape `[` as `[[]`, for example
-`--ignore-variable 'widget[[]en]'`. Ignoring a root also ignores all its entries.
+`--filter 'widget[[]en]'`.
 
 Dynamic variable names can combine multiple embedded arguments, such as
 `${${kind} ${state} label}`. Values captured from the same keyword call stay together:
@@ -211,8 +211,7 @@ File labels are also included in the `defined_in` column with `--show-count`:
   proof that runtime or external loading cannot use the file.
 - `[only unused variables]`: every gathered top-level definition in the file has zero uses after
   duplicate-name scope analysis. This does not mean every keyword or other part of the
-  file is unused. The label uses the full analysis before `--filter`; ignored definitions
-  prevent the label because their usage is not analyzed.
+  file is unused. The label uses the full analysis before `--filter`.
 
 These are independent labels: an imported file can contain only unused variables, and
 an orphan file can have variable-name matches elsewhere in the project.
@@ -232,7 +231,6 @@ robotunused variables --help
 | `-c`, `--show-count` |               |         | Show usage count for all variables instead of only unused variables                                                                                                                                                                                                                                                             |
 | `-f`, `--filter`     | <GlobPattern> |         | Only show variables who's name match the glob pattern. Matching without {brackets} and $@&% prefixes                                                                                                                                                                                                                            |
 | `--pythonpath`       | <path>        |         | Same as --pythonpath in Robotframework: Additional locations (directories, ZIPs) where to search libraries and other extensions when they are imported. Multiple paths can be given by separating them with a colon (`:`) or by using this option several times. Given path can also be a glob pattern matching multiple paths. |
-| `--ignore-variable`  | Glob pattern |         | Ignore variables who's name match the glob pattern. Matching without {brackets} and $@&% prefixes |
 | `--variable-data-root` | Directory  | scan path | Limit discovery of unimported YAML/JSON files to this directory                                  |
 | `-v`, `--verbose`    |              |         | Show more log output. When provided twice: Show even more log output                                 |
 

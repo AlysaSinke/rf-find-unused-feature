@@ -132,29 +132,6 @@ def test_file_labels_distinguish_orphans_and_unused_definitions(
     assert all("[orphan-file]" not in line for line in mixed_lines)
 
 
-def test_ignored_definitions_prevent_only_unused_label(tmp_path: Path) -> None:
-    """An ignored definition's unknown usage must not imply that the entire file is unused."""
-    (tmp_path / "suite.robot").write_text(
-        "*** Settings ***\nVariables    values.yaml\n"
-        "*** Test Cases ***\nExample\n    Log    ${used widget}\n",
-        encoding="utf8",
-    )
-    (tmp_path / "values.yaml").write_text(
-        "used widget: value\nunused widget: value\n",
-        encoding="utf8",
-    )
-
-    result = CliRunner().invoke(
-        cli,
-        ["variables", str(tmp_path), "--ignore-variable", "used widget"],
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "./values.yaml" in result.output
-    assert "[only unused variables]" not in result.output
-    assert "[orphan-file]" not in result.output
-
-
 def test_duplicate_name_labels_use_each_definition_file(tmp_path: Path) -> None:
     """A same-named use in one imported file does not hide an orphan's unused definition."""
     (tmp_path / "suite.robot").write_text(

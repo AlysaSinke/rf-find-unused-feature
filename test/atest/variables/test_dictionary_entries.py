@@ -223,8 +223,6 @@ def test_unused_dictionary_is_reported_once_and_labels_remain_correct(tmp_path: 
         (["--show-count"], 1, "0\t${widget}[en]\t./values.yaml:3"),
         (["--filter", "widget[[]en]"], 1, "3: ${widget}[en]"),
         (["--filter", "widget[[]nl]"], 0, "Found 0 unused variables:"),
-        (["--ignore-variable", "widget"], 0, "Found 0 unused variables:"),
-        (["--ignore-variable", "widget[[]en]"], 0, "Found 0 unused variables:"),
     ],
 )
 def test_entry_filters_and_counts(
@@ -233,7 +231,7 @@ def test_entry_filters_and_counts(
     expected_exit: int,
     expected: str,
 ) -> None:
-    """Entry findings honor existing filters, ignores and usage-count output."""
+    """Entry findings honor existing filters and usage-count output."""
     (tmp_path / "values.yaml").write_text("widget:\n  nl: first\n  en: second\n", encoding="utf8")
     (tmp_path / "suite.robot").write_text(
         "*** Settings ***\nVariables    values.yaml\n"

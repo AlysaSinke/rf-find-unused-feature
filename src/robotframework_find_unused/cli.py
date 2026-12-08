@@ -235,18 +235,6 @@ def keywords(  # noqa: PLR0913
     """,
 )
 @click.option(
-    "--ignore-variable",
-    "ignored_variables",
-    default=[],
-    multiple=True,
-    metavar="<GLOB>",
-    type=click.UNPROCESSED,
-    help=(
-        "Ignore variables who's name match the glob pattern. "
-        "Matching without {brackets} and $@&% prefixes"
-    ),
-)
-@click.option(
     "--variable-data-root",
     default=None,
     type=click.Path(exists=True, file_okay=False),
@@ -264,7 +252,6 @@ def keywords(  # noqa: PLR0913
 def variables(  # noqa: PLR0913
     show_count: bool,
     filter: str | None,  # noqa: A002
-    ignored_variables: tuple[str, ...],
     verbose: int,
     pythonpath: list[str],
     variable_data_root: str | None,
@@ -342,7 +329,6 @@ def variables(  # noqa: PLR0913
         source_path=file_path,
         show_all_count=show_count,
         filter_glob=filter,
-        ignored_variables=list(ignored_variables),
         pythonpath=pythonpath,
         verbose=verbose,
         variable_data_root=variable_data_root,

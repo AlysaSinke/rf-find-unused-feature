@@ -9,7 +9,6 @@ class VariableOptions:
 
     show_all_count: bool
     filter_glob: str | None
-    ignored_variables: list[str]
     verbose: int
     pythonpath: list[str]
     source_path: str
