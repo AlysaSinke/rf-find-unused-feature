@@ -5,7 +5,7 @@ Counting variable usage...
 [ DONE ] Found 1 variable uses of gathered variables
 
 Found 2 unused variables:
-    ./page_one.yaml
+    ./page_one.yaml [only unused variables]
         1: ${widget label}
-    ./page_two.yaml
+    ./page_two.yaml [only unused variables]
         1: ${widget label}

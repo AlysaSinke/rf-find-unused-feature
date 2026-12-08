@@ -28,6 +28,8 @@ use_count	variable	defined_in
 1	${test_scope_var_keyword_used: str}	./test.robot:39
 1	${test_scope_var_used: str}	./test.robot:35
 2	${dot.separated.used: str}	./test.robot:14
+3	${dict_used}[dolor]	./test.robot:13
+3	${dict_used}[lorum]	./test.robot:13
 4	&{dict_used: dict[str, str]}	./test.robot:13
 4	@{list_used: list[str]}	./test.robot:12
 4	${string_used: str}	./test.robot:9

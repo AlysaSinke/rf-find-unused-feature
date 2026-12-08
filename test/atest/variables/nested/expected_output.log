@@ -5,13 +5,13 @@ Counting variable usage...
 [ DONE ] Found 25 variable uses of gathered variables
 
 use_count	variable	defined_in
-1	${greet}	./test.robot:5
-1	${h}	./test.robot:9
-1	${hello1}	./test.robot:6
-1	${helloTrue}	./test.robot:7
-2	${abc}	./test.robot:11
-2	${easyAs${abc}} -> ${easyasabcdefg}	./test.robot:12
-3	${hw}	./test.robot:8
-3	${place}	./test.robot:3
-4	${greeting}	./test.robot:4
-7	${helloWorld}	./test.robot:2
+1	${greet}	./test.robot:5 [orphan-file]
+1	${h}	./test.robot:9 [orphan-file]
+1	${hello1}	./test.robot:6 [orphan-file]
+1	${helloTrue}	./test.robot:7 [orphan-file]
+2	${abc}	./test.robot:11 [orphan-file]
+2	${easyAs${abc}} -> ${easyasabcdefg}	./test.robot:12 [orphan-file]
+3	${hw}	./test.robot:8 [orphan-file]
+3	${place}	./test.robot:3 [orphan-file]
+4	${greeting}	./test.robot:4 [orphan-file]
+7	${helloWorld}	./test.robot:2 [orphan-file]

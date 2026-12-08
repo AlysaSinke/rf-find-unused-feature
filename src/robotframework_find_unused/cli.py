@@ -242,6 +242,13 @@ def keywords(  # noqa: PLR0913
     ),
 )
 @click.option(
+    "--variable-data-root",
+    default=None,
+    type=click.Path(exists=True, file_okay=False),
+    metavar="<directory>",
+    help="Limit discovery of unimported YAML/JSON files to this directory.",
+)
+@click.option(
     "-v",
     "--verbose",
     default=False,
@@ -249,12 +256,13 @@ def keywords(  # noqa: PLR0913
     help="Show more log output. Can be used twice",
 )
 @click.argument("file_path", default=".")
-def variables(
+def variables(  # noqa: PLR0913
     show_count: bool,
     filter: str | None,  # noqa: A002
     ignored_variables: tuple[str, ...],
     verbose: int,
     pythonpath: list[str],
+    variable_data_root: str | None,
     file_path: str,
 ):
     """
@@ -302,13 +310,14 @@ def variables(
 
     ----------
 
-    Limitation 3: Variable definitions are only discovered in `.robot` and `.resource` files.
+    Limitation 3: Variable discovery is static.
 
     Using variables in Python files is never counted. This is true for both libraries and Python
     variable files.
 
-    `.yaml` and `.yml` variable file imports are included when gathering
-    variable definitions.
+    YAML and JSON files are treated as potential variable files, including unimported files.
+    Use `--variable-data-root` to exclude unrelated configuration files. Dynamic imports may
+    not be resolved, so a reported variable is not proof that its file is unused.
 
     Example: The use of the variable `person` is not counted because it's used in a Python variable
     file.
@@ -331,6 +340,7 @@ def variables(
         ignored_variables=list(ignored_variables),
         pythonpath=pythonpath,
         verbose=verbose,
+        variable_data_root=variable_data_root,
     )
     reporter = VariableCliReporter(options)
     command_variables(options, reporter)

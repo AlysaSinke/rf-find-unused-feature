@@ -1,6 +1,7 @@
 import fnmatch
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import robot.errors
@@ -8,8 +9,10 @@ import robot.errors
 from robotframework_find_unused.common.const import (
     VERBOSE_NO,
     VERBOSE_SINGLE,
+    FileUseData,
     VariableData,
 )
+from robotframework_find_unused.common.normalize import normalize_file_path
 from robotframework_find_unused.convert.convert_path import to_relative_path
 from robotframework_find_unused.reporter.base.variable_reporter import VariableReporter
 
@@ -23,11 +26,20 @@ from .common import (
 )
 from .partial.discover_files import PartialCliReporterDiscoverFiles
 
+if TYPE_CHECKING:
+    from robotframework_find_unused.commands.variables.options import VariableOptions
+
 
 class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
     """
     CLI reporter for variable command.
     """
+
+    def __init__(self, options: "VariableOptions") -> None:
+        super().__init__(options)
+        self.definition_counts: dict[str, int] = {}
+        self.orphaned_file_ids: set[str] = set()
+        self.only_unused_file_ids: set[str] = set()
 
     def on_get_variable_definitions_start(
         self,
@@ -42,6 +54,7 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
         source_path: Path,
         variables: dict[str, VariableData],
     ):
+        self.definition_counts = _count_definitions_by_file(list(variables.values()))
         if len(variables) == 0:
             click.echo(
                 f"{ERROR} Found {len(variables)} unique non-local variables definitions",
@@ -95,17 +108,6 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
         for var in counted_variables:
             total_uses += var.use_count
 
-        if total_uses == 0:
-            click.echo(
-                f"{ERROR} Found {total_uses} variable uses of gathered variables",
-            )
-            if self.options.verbose == VERBOSE_NO:
-                click.echo(
-                    f"{NOTE} Run with `--verbose --verbose` or `-vv` for more details",
-                )
-            sys.exit(255)
-            return
-
         click.echo(f"{DONE} Found {total_uses} variable uses of gathered variables")
 
         if self.options.verbose == VERBOSE_NO:
@@ -146,7 +148,22 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
             + click.style("uses per gathered variable", fg="bright_black"),
         )
 
+    def on_file_import_graph(self, files: dict[str, FileUseData]) -> None:
+        self.orphaned_file_ids = self.definition_counts.keys() - {
+            file_id
+            for file_id, file in files.items()
+            if file.used_by or file.type & {"SUITE", "SUITE_INIT"}
+        }
+
     def on_command_end(self, counted_variables: list[VariableData]):
+        unused_counts = _count_definitions_by_file(
+            [var for var in counted_variables if var.use_count == 0],
+        )
+        self.only_unused_file_ids = {
+            file_id
+            for file_id, count in self.definition_counts.items()
+            if unused_counts.get(file_id, 0) == count
+        }
         click.echo()
 
         if self.options.filter_glob:
@@ -183,7 +200,7 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
 
         unused_variables = [var for var in counted_variables if var.use_count == 0]
         exit_code = _count_definition_locations(unused_variables)
-        sys.exit(min(exit_code, 200))
+        sys.exit(255 if self.had_file_import_error else min(exit_code, 200))
 
     def _echo_variables_by_file(self, variables: list[VariableData]) -> None:
         """
@@ -200,7 +217,8 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
                 by_file.setdefault(file_path, []).append((var, defined_at_line))
 
         for file_path, file_entries in sorted(by_file.items()):
-            click.echo(INDENT + click.style(file_path, fg="bright_cyan"))
+            flags = self._file_flags(self._source_path() / file_path)
+            click.echo(INDENT + click.style(file_path, fg="bright_cyan") + flags)
 
             for var, defined_at_line in sorted(
                 file_entries,
@@ -213,12 +231,24 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
                 click.echo(INDENT + INDENT + line + pretty_variable(var))
 
     def _variable_location(self, var: VariableData) -> str:
-        return pretty_variable_location(var, self._source_path())
+        return pretty_variable_location(var, self._source_path()) + self._file_flags(
+            Path(var.defined_in),
+        )
+
+    def _file_flags(self, path: Path) -> str:
+        file_id = normalize_file_path(path)
+        flags: list[str] = []
+        if file_id in self.orphaned_file_ids:
+            flags.append("[orphan-file]")
+        if file_id in self.only_unused_file_ids:
+            flags.append("[only unused variables]")
+        return " " + " ".join(flags) if flags else ""
 
     def _source_path(self) -> Path:
         return Path(self.options.source_path)
 
     def on_file_import_error(self, error: Exception, import_str: str, import_from_path: str):
+        self.had_file_import_error = True
         if isinstance(error, ImportError):
             click.echo(
                 f"{ERROR} `Variables  {import_str}` <- could not find. From {import_from_path}",
@@ -228,10 +258,14 @@ class VariableCliReporter(VariableReporter, PartialCliReporterDiscoverFiles):
             click.echo(f"{ERROR} {error.message.splitlines()[0]}")
             return
 
-        click.echo(f"{ERROR} Failed to import variables from variables file.")
+        click.echo(f"{ERROR} Failed to import variables from variables file: {import_str}")
         click.echo(f"{ERROR} Something went very wrong. Details below:")
         click.echo(f"{ERROR} {error}")
         click.echo()
+
+    def on_skipped_variable_data_file(self, path: Path):
+        relative_path = to_relative_path(self._source_path(), path)
+        click.echo(f"{NOTE} Skipping non-mapping data file: {relative_path}")
 
 
 def _all_definition_locations(
@@ -244,6 +278,17 @@ def _all_definition_locations(
 
 def _count_definition_locations(variables: list[VariableData]) -> int:
     return sum(len(_all_definition_locations(var)) for var in variables)
+
+
+def _count_definitions_by_file(variables: list[VariableData]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for var in variables:
+        if var.dictionary_root is not None:
+            continue
+        for defined_in, _line, _type in _all_definition_locations(var):
+            file_id = normalize_file_path(Path(defined_in))
+            counts[file_id] = counts.get(file_id, 0) + 1
+    return counts
 
 
 def _sort_by_line_then_name(line: int | None, name: str) -> tuple[int, str]:

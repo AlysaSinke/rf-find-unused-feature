@@ -81,6 +81,9 @@ class VariableData(VariableValue):
     reachable from where the variable is used, via the project's Resource/Variables import
     graph. Contains the sentinel `UNKNOWN_USE_FILE_ID` when a use could not be attributed to
     a specific file."""
+    dictionary_entries: list["VariableData"] = field(default_factory=list)
+    dictionary_root: str | None = None
+    dictionary_path: tuple[str, ...] = ()
 
 
 @dataclass

@@ -18,6 +18,7 @@ def step_get_variable_definitions(
     file_paths: list[Path],
     source_path: Path,
     reporter: VariableReporter,
+    variable_data_root: Path | None = None,
 ):
     """
     Walk through all robot files to discover non-local variable definitions and show progress
@@ -25,7 +26,9 @@ def step_get_variable_definitions(
     reporter.on_get_variable_definitions_start(file_paths, source_path)
 
     definition_file_paths = [
-        p for p in filter_keyword_definition_files(file_paths) if p.suffix.lower() in (".robot", ".resource")
+        p
+        for p in filter_keyword_definition_files(file_paths)
+        if p.suffix.lower() in (".robot", ".resource")
     ]
 
     visitor = RobotVisitorVariableDefinitions(
@@ -35,7 +38,10 @@ def step_get_variable_definitions(
     )
     visit_robot_files(definition_file_paths, visitor)
 
-    # _register_orphaned_variable_files(source_path, visitor)
+    _register_orphaned_variable_files(
+        variable_data_root if variable_data_root is not None else source_path,
+        visitor,
+    )
 
     variables = _resolve_vars_in_var_name(visitor.variables)
 
@@ -43,20 +49,13 @@ def step_get_variable_definitions(
     return variables
 
 
-# def _register_orphaned_variable_files(
-#     source_path: Path,
-#     visitor: RobotVisitorVariableDefinitions,
-# ) -> None:
-#     """
-#     Register data variable files that no `Variables` setting ever imports.
-
-#     Such files are discovered on disk but otherwise invisible: their variables are never
-#     visited through a `VariablesImport` node, so without this they'd be silently dropped from
-#     the report even though they can never be used by anything.
-#     """
-#     variable_data_file_paths = step_discover_variable_data_file_paths(str(source_path))
-#     for path in variable_data_file_paths:
-#         visitor.register_orphaned_variable_file(path)
+def _register_orphaned_variable_files(
+    source_path: Path,
+    visitor: RobotVisitorVariableDefinitions,
+) -> None:
+    """Register data files that were not discovered through a Variables setting."""
+    for path in step_discover_variable_data_file_paths(str(source_path)):
+        visitor.register_orphaned_variable_file(path)
 
 
 def _resolve_vars_in_var_name(variables: dict[str, VariableData]) -> dict[str, VariableData]:
@@ -83,6 +82,7 @@ def _resolve_vars_in_var_name(variables: dict[str, VariableData]) -> dict[str, V
             defined_at_line=var.defined_at_line,
             value=var.value,
             extra_definitions=var.extra_definitions,
+            dictionary_entries=var.dictionary_entries,
         )
 
         all_used_vars = all_used_vars + used_vars

@@ -86,5 +86,7 @@ def test_runtime_value_is_read_in_the_same_execution_context(
 
     assert result.exit_code == 1, result.output
     assert result.output.endswith(
-        "Found 1 unused variables:\n    ./other/usage.robot\n        3: ${shared value}\n",
+        "Found 1 unused variables:\n"
+        "    ./other/usage.robot [only unused variables]\n"
+        "        3: ${shared value}\n",
     )

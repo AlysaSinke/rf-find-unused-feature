@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from robotframework_find_unused.common.const import VariableData
+from robotframework_find_unused.common.const import FileUseData, VariableData
 
 from .partial.discover_files import PartialReporter_DiscoverFiles
 
@@ -16,12 +16,16 @@ class VariableReporter(PartialReporter_DiscoverFiles):
 
     def __init__(self, options: "VariableOptions") -> None:
         self.options = options
+        self.had_file_import_error = False
 
     def on_command_start(self):
         """Before the command does anything"""
 
     def on_command_end(self, counted_variables: list[VariableData]):
         """When the command has done all the things"""
+
+    def on_file_import_graph(self, files: dict[str, FileUseData]) -> None:
+        """After resolving imports for file-level variable reporting."""
 
     def on_get_variable_definitions_start(
         self,
@@ -64,3 +68,6 @@ class VariableReporter(PartialReporter_DiscoverFiles):
 
         For example, because it does not exist or contains invalid Python.
         """
+
+    def on_skipped_variable_data_file(self, path: Path):
+        """Report a discovered data file whose contents are not a mapping."""

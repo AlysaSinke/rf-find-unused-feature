@@ -97,7 +97,7 @@ def test_feature_yaml_usage_keeps_definition_scope(
         "Found 4 unused variables:\n"
         f"    ./feature.{extension}\n"
         "        4: ${unused_note}\n"
-        f"    ./unrelated.{extension}\n"
+        f"    ./unrelated.{extension} [only unused variables]\n"
         "        1: ${shared label}\n"
         "        2: @{shared_items}\n"
         "        3: &{shared options}\n",
@@ -217,7 +217,7 @@ def test_local_selector_alias_preserves_runtime_branches_and_scope(tmp_path: Pat
     assert result.exit_code == 5, result.output
     assert result.output.endswith(
         "Found 5 unused variables:\n"
-        "    ./steps.resource\n"
+        "    ./steps.resource [orphan-file]\n"
         "        8: ${UNRELATED_VALUE}\n"
         "        9: ${SPARE_DEV_ONE}\n"
         "        10: ${SPARE_QA_TWO}\n"

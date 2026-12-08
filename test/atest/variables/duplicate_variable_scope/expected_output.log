@@ -5,5 +5,5 @@ Counting variable usage...
 [ DONE ] Found 1 variable uses of gathered variables
 
 Found 1 unused variables:
-    ./locators_one.yaml
+    ./locators_one.yaml [only unused variables]
         1: ${widget label}

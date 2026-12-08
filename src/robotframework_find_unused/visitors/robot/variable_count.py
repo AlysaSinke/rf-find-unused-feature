@@ -11,6 +11,7 @@ from robot.api.parsing import (
     Variable,
 )
 from robot.parsing.model.statements import Statement
+from robot.variables.search import search_variable
 
 from robotframework_find_unused.common.const import UNKNOWN_USE_FILE_ID, VariableData
 from robotframework_find_unused.common.normalize import (
@@ -239,6 +240,22 @@ class RobotVisitorVariableUses(ModelVisitor):
             "setglobalvariable",
         ):
             self._count_used_vars_in_args(node.args[1:])
+        elif (
+            keyword_name_normalized in ("getvariablevalue", "builtin.getvariablevalue")
+            and node.args
+        ):
+            self._count_used_variable_name(node.args[0])
+            self._count_used_vars_in_args(node.args[1:])
+        elif (
+            keyword_name_normalized in ("getfromdictionary", "collections.getfromdictionary")
+            and len(node.args) > 1
+            and not get_variables_in_string(node.args[1])
+            and "]" not in node.args[1]
+            and "\\" not in node.args[1]
+        ):
+            key = node.args[1].removeprefix("key=")
+            self._count_used_vars_in_args([node.args[0] + "[" + key + "]"])
+            self._count_used_vars_in_args(node.args[1:])
         else:
             self._count_used_vars_in_args(node.args)
 
@@ -334,14 +351,26 @@ class RobotVisitorVariableUses(ModelVisitor):
         for name in used_vars:
             self._count_variable_use(name)
 
+    def _count_used_variable_name(self, name: str) -> None:
+        """Count a variable passed by name to a builtin lookup keyword."""
+        name = name.removeprefix("\\")
+        if len(name) > 1 and name[0] in "$@&" and name[1] != "{":
+            name = f"{name[0]}{{{name[1:]}}}"
+        self._count_used_vars_in_args([name])
+
     def _get_used_vars_in_args(self, args: Iterable[str]) -> list[str]:
         """
         Return a list of used variables in a given list of strings
         """
         used_vars = []
         for arg in args:
-            var_match = get_variables_in_string(arg)
-            used_vars += var_match
+            remaining = arg
+            while remaining:
+                match = search_variable(remaining, identifiers="$@&%", ignore_errors=True)
+                if not match:
+                    break
+                used_vars.append(match.match)
+                remaining = match.after
 
             for outline_arg in self._pattern_feature_outline_arg.findall(arg):
                 outline_arg = outline_arg.strip()
@@ -361,7 +390,7 @@ class RobotVisitorVariableUses(ModelVisitor):
         """
         filtered = []
         for original_var in variables:
-            formatted_var: str = original_var
+            formatted_var, items = self._dictionary_reference(original_var)
             if self.local_aliases:
                 formatted_var = (
                     formatted_var[:2]
@@ -387,6 +416,7 @@ class RobotVisitorVariableUses(ModelVisitor):
             (var, used_vars) = resolve_variable_name(var, self.variables)
             for v in used_vars:
                 self._count_variable_use(v)
+                self._count_dictionary_entries(v, ())
 
             selectors: list[str] = get_variables_in_string(formatted_var[2:-1])
             if len(selectors) > 1:
@@ -398,16 +428,86 @@ class RobotVisitorVariableUses(ModelVisitor):
                     var,
                 )
             if len(dynamic_candidates) > 0:
-                filtered.extend(dynamic_candidates)
+                filtered.extend(
+                    self._count_dictionary_candidates(dynamic_candidates, formatted_var, items),
+                )
                 continue
 
+            extended_var = var
             if not var.isalnum():
                 # Potential extended variable syntax
                 var = self._normalize_extended_variable_syntax(var)
 
+            self._count_dictionary_access(var, extended_var, formatted_var, items)
             filtered.append(var)
 
         return filtered
+
+    def _dictionary_reference(self, original_var: str) -> tuple[str, tuple[str, ...]]:
+        reference = search_variable(original_var, identifiers="$@&%", ignore_errors=True)
+        items = tuple(reference.items)
+        if items:
+            self._count_used_vars_in_args(items)
+            return f"{reference.identifier}{{{reference.base}}}", items
+        return original_var, ()
+
+    def _count_dictionary_candidates(
+        self,
+        candidates: list[str],
+        reference: str,
+        items: tuple[str, ...],
+    ) -> list[str]:
+        roots: list[str] = []
+        for candidate in candidates:
+            root = self._normalize_extended_variable_syntax(candidate)
+            self._count_dictionary_access(root, candidate, reference, items)
+            roots.append(root)
+        return roots
+
+    def _count_dictionary_access(
+        self,
+        root: str,
+        extended_name: str,
+        reference: str,
+        items: tuple[str, ...],
+    ) -> None:
+        if root not in self.variables or not self.variables[root].dictionary_entries:
+            return
+        path: list[str] = []
+        if extended_name != root:
+            suffix = extended_name[len(root) :]
+            body = reference[2:-1]
+            raw_suffix = next(
+                (
+                    body[index:]
+                    for index, character in enumerate(body)
+                    if character == "."
+                    and normalize_variable_name(body[index:], strip_decoration=False) == suffix
+                ),
+                "",
+            )
+            if not raw_suffix or get_variables_in_string(raw_suffix):
+                self._count_dictionary_entries(root, ())
+                return
+            for key in raw_suffix[1:].split("."):
+                if not key.isidentifier():
+                    self._count_dictionary_entries(root, tuple(path))
+                    return
+                path.append(key)
+        for item in items:
+            if get_variables_in_string(item) or "\\" in item:
+                break
+            path.append(item)
+        self._count_dictionary_entries(root, tuple(path))
+
+    def _count_dictionary_entries(self, root: str, keys: tuple[str, ...]) -> None:
+        if root not in self.variables:
+            return
+        for entry in self.variables[root].dictionary_entries:
+            path = entry.dictionary_path
+            if path[: len(keys)] == keys or keys[: len(path)] == path:
+                entry.use_count += 1
+                entry.used_in_files.add(self.current_working_file or UNKNOWN_USE_FILE_ID)
 
     def _expand_dynamic_name_candidates(
         self,
@@ -459,7 +559,7 @@ class RobotVisitorVariableUses(ModelVisitor):
 
         candidates = [
             var_name
-            for var_name in self.variables
+            for var_name in self._dictionary_candidate_names()
             if var_name.startswith(prefix) and var_name.endswith(suffix)
         ]
 
@@ -495,8 +595,9 @@ class RobotVisitorVariableUses(ModelVisitor):
         if is_fully_dynamic:
             if resolved_var != unresolved_template_var and resolved_var in self.variables:
                 return [resolved_var]
-            if len(candidates) == 1:
-                return candidates
+            root_candidates = [candidate for candidate in candidates if candidate in self.variables]
+            if len(root_candidates) == 1:
+                return root_candidates
             return []
 
         if resolved_var != unresolved_template_var and resolved_var in self.variables:
@@ -544,8 +645,25 @@ class RobotVisitorVariableUses(ModelVisitor):
                 patterns.add(pattern)
         compiled: list[re.Pattern[str]] = [re.compile(pattern) for pattern in patterns]
         return [
-            name for name in self.variables if any(pattern.fullmatch(name) for pattern in compiled)
+            name
+            for name in self._dictionary_candidate_names()
+            if any(pattern.fullmatch(name) for pattern in compiled)
         ]
+
+    def _dictionary_candidate_names(self) -> list[str]:
+        names = list(self.variables)
+        for root, variable in self.variables.items():
+            for entry in variable.dictionary_entries:
+                if all(key.isidentifier() for key in entry.dictionary_path):
+                    names.append(
+                        root
+                        + "."
+                        + normalize_variable_name(
+                            ".".join(entry.dictionary_path),
+                            strip_decoration=False,
+                        ),
+                    )
+        return list(dict.fromkeys(names))
 
     def _paired_selector_pattern(
         self,

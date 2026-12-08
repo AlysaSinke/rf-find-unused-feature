@@ -13,3 +13,4 @@ class VariableOptions:
     verbose: int
     pythonpath: list[str]
     source_path: str
+    variable_data_root: str | None = None

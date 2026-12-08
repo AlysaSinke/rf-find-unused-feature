@@ -5,23 +5,24 @@ Counting variable usage...
 [ DONE ] Found 2 variable uses of gathered variables
 
 use_count	variable	defined_in
-0	${class_var_from_python_class_file}	./StaticClassName.py
-0	${dynamic_init_var_from_python_class_file}	./StaticClassName.py
-0	${dynamic_var_from_python_dynamic_class_file}	./DynamicClassName.py
-0	${dynamic_var_from_python_dynamic_class_file_using_user_args}	./DynamicClassName.py
-0	${dynamic_var_from_python_function_file}	./variables_function.py
-0	${dynamic_var_from_python_function_file_using_user_args}	./variables_function_args.py
-0	${dynamic_var_from_python_module_file}	./variables_module.py
-0	${dynamic_var_from_python_module_file_using_all}	./variables_module_all.py
-0	${static_init_var_from_python_class_file}	./StaticClassName.py
-0	${static_var_from_python_dynamic_class_file}	./DynamicClassName.py
-0	${static_var_from_python_function_file}	./variables_function.py
-0	${static_var_from_python_function_file_using_user_args}	./variables_function_args.py
-0	${static_var_from_python_module_file}	./variables_module.py
-0	${static_var_from_python_module_file_using_all}	./variables_module_all.py
+0	${class_var_from_python_class_file}	./StaticClassName.py [only unused variables]
+0	${dynamic_init_var_from_python_class_file}	./StaticClassName.py [only unused variables]
+0	${dynamic_var_from_python_dynamic_class_file}	./DynamicClassName.py [only unused variables]
+0	${dynamic_var_from_python_dynamic_class_file_using_user_args}	./DynamicClassName.py [only unused variables]
+0	${dynamic_var_from_python_function_file}	./variables_function.py [only unused variables]
+0	${dynamic_var_from_python_function_file_using_user_args}	./variables_function_args.py [only unused variables]
+0	${dynamic_var_from_python_module_file}	./variables_module.py [only unused variables]
+0	${dynamic_var_from_python_module_file_using_all}	./variables_module_all.py [only unused variables]
+0	${static_init_var_from_python_class_file}	./StaticClassName.py [only unused variables]
+0	${static_var_from_python_dynamic_class_file}	./DynamicClassName.py [only unused variables]
+0	${static_var_from_python_function_file}	./variables_function.py [only unused variables]
+0	${static_var_from_python_function_file_using_user_args}	./variables_function_args.py [only unused variables]
+0	${static_var_from_python_module_file}	./variables_module.py [only unused variables]
+0	${static_var_from_python_module_file_using_all}	./variables_module_all.py [only unused variables]
 0	${var_from_json_file}	./variables.json:2
-0	${var_from_resource_file}	./variables.resource:2
-0	${var_from_robot_file}	./test.robot:13
-0	${var_from_yaml_file}	./variables.yaml:1
+0	${var_from_resource_file}	./variables.resource:2 [orphan-file] [only unused variables]
+0	${var_from_robot_file}	./test.robot:13 [only unused variables]
+0	${var_from_yaml_file}	./variables.yaml:1 [only unused variables]
 1	&{dict_var_from_json_file}	./variables.json:8
+1	${dict_var_from_json_file}[foo]	./variables.json:9
 1	@{list_var_from_json_file}	./variables.json:3

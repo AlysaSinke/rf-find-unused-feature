@@ -140,12 +140,40 @@ uses are logged.
 robotunused variables
 ```
 
+YAML and JSON files in the scan are treated as potential variable files even if no
+`Variables` setting imports them. Restrict discovery of unimported data files with
+`--variable-data-root <directory>` to avoid unrelated configuration files. Imported variable
+files are still checked regardless of this option. Dynamic imports and other runtime uses
+may not be resolved, so a finding is not proof that a file or variable is unused.
+Non-mapping files are skipped with a notice; malformed candidate files are reported as errors.
+
 Feature steps, data tables, and Examples tables retain their source file when resolving
 same-named variable definitions. The import graph includes feature suites, their parent
 `__init__.robot` files, transitive Resource/Variables imports, and GherkinParser's implicit
 recursive resource imports below each feature directory. Non-local values can be read by
 other resources in the same suite context, including values set with `VAR` or `Set * Variable`.
 Same-named definitions in unrelated suite contexts can still be reported separately.
+
+`Get Variable Value` (also `BuiltIn.Get Variable Value`) counts variable-name reads such
+as `\${shared value}`, `$shared value`, and `${shared value}`. Escaped text in ordinary
+keyword arguments or in the lookup's default argument is not treated as a variable read.
+
+Dictionary entries are checked individually, including nested string keys in YAML, JSON,
+and Python variable files and literal `key=value` entries in Robot dictionary declarations.
+For example, using `${widget.nl}` or `${widget}[nl]` does not mark its sibling
+`${widget}[en]` as used. Findings use bracket notation and point to the key's own source
+line where available. Dictionary keys remain case-, space-, and underscore-sensitive;
+Robot variable roots retain normal Robot name matching. Unused dictionaries and subtrees
+are reported once rather than repeating each child.
+
+Literal dot/bracket paths and `Get From Dictionary` keys are tracked precisely.
+Passing a whole dictionary to a keyword, expanding `&{widget}`, Python `$widget`
+evaluation, or an unresolved dynamic key conservatively keeps all entries in the
+dictionary (or the known subtree). Other dictionary operations are treated as whole
+dictionary uses. Feature steps and tables participate in the same entry analysis.
+`--show-count` includes entry counts, and filters and ignores apply to entries too.
+To match literal brackets in glob patterns, escape `[` as `[[]`, for example
+`--ignore-variable 'widget[[]en]'`. Ignoring a root also ignores all its entries.
 
 Dynamic variable names can combine multiple embedded arguments, such as
 `${${kind} ${state} label}`. Values captured from the same keyword call stay together:
@@ -162,11 +190,26 @@ the definition is shown as well:
 
 ```text
 Found 2 unused variables:
-    ./resources/locators.yaml
+    ./resources/locators.yaml [orphan-file] [only unused variables]
         3: ${unused locator}
     ./resources/common.resource
         7: ${unused resource variable}
 ```
+
+File labels are also included in the `defined_in` column with `--show-count`:
+
+- `[orphan-file]`: no importer was resolved for this file in the scanned project's
+  import graph. Suites and suite initialization files are not treated as orphans.
+  Resource/Variables imports, literal `Import Resource`/`Import Variables` calls and
+  implicit feature resource imports are considered. This is a static indicator, not
+  proof that runtime or external loading cannot use the file.
+- `[only unused variables]`: every gathered top-level definition in the file has zero uses after
+  duplicate-name scope analysis. This does not mean every keyword or other part of the
+  file is unused. The label uses the full analysis before `--filter`; ignored definitions
+  prevent the label because their usage is not analyzed.
+
+These are independent labels: an imported file can contain only unused variables, and
+an orphan file can have variable-name matches elsewhere in the project.
 
 Please note that there are limitations. For an overview of current limitations, run the following
 command:
@@ -182,6 +225,7 @@ robotunused variables --help
 | `-c`, `--show-count` |              |         | Show usage count for all variables instead of only unused variables                                  |
 | `-f`, `--filter`     | Glob pattern |         | Only show variables who's name match the glob pattern. Matching without {brackets} and $@&% prefixes |
 | `--ignore-variable`  | Glob pattern |         | Ignore variables who's name match the glob pattern. Matching without {brackets} and $@&% prefixes |
+| `--variable-data-root` | Directory  | scan path | Limit discovery of unimported YAML/JSON files to this directory                                  |
 | `-v`, `--verbose`    |              |         | Show more log output. When provided twice: Show even more log output                                 |
 
 ### Find unused files

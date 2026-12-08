@@ -5,5 +5,5 @@ Counting variable usage...
 [ DONE ] Found 1 variable uses of gathered variables
 
 Found 1 unused variables:
-    ./orphaned_locators.yaml
+    ./orphaned_locators.yaml [orphan-file] [only unused variables]
         1: ${widget label}
