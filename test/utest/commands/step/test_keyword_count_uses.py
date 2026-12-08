@@ -1,3 +1,5 @@
+# ruff: noqa: S101
+
 from pathlib import Path
 
 from robotframework_find_unused.commands.step.keyword_count_uses import (
@@ -98,12 +100,7 @@ def test_python_module_level_local_calls_mark_keywords_as_used(
 
     script = tmp_path / "script_tool.py"
     script.write_text(
-        (
-            "def main():\n"
-            "    return 0\n\n"
-            "if __name__ == '__main__':\n"
-            "    main()\n"
-        ),
+        ("def main():\n    return 0\n\nif __name__ == '__main__':\n    main()\n"),
         encoding="utf8",
     )
 
@@ -137,3 +134,97 @@ def test_python_module_level_call_propagates_to_local_helper(
     _count_python_imported_keyword_uses([script], [helper_keyword])
 
     assert helper_keyword.use_count == 1
+
+
+def test_python_test_methods_count_local_helpers_transitively(tmp_path: Path) -> None:
+    """Test-runner entry points use local helpers even without a Robot keyword caller."""
+    first = _make_python_keyword("Create Sample", "test_widget")
+    second = _make_python_keyword("Build Sample", "test_widget")
+    unused = _make_python_keyword("Unused Helper", "test_widget")
+    script = tmp_path / "test_widget.py"
+    script.write_text(
+        "def create_sample():\n"
+        "    return build_sample()\n"
+        "def build_sample():\n"
+        "    return 1\n"
+        "def unused_helper():\n"
+        "    return 2\n"
+        "class WidgetTests:\n"
+        "    def test_create(self):\n"
+        "        create_sample()\n",
+        encoding="utf8",
+    )
+
+    _count_python_imported_keyword_uses([script], [first, second, unused])
+
+    assert first.use_count == 1
+    assert second.use_count == 1
+    assert unused.use_count == 0
+
+
+def test_python_non_test_methods_do_not_mark_local_helpers_used(tmp_path: Path) -> None:
+    """Uncalled class methods are not implicitly test entry points."""
+    helper = _make_python_keyword("Unused Helper", "widget_test")
+    script = tmp_path / "widget_test.py"
+    script.write_text(
+        "def unused_helper():\n"
+        "    return 1\n"
+        "class WidgetTests:\n"
+        "    def helper_method(self):\n"
+        "        unused_helper()\n",
+        encoding="utf8",
+    )
+
+    _count_python_imported_keyword_uses([script], [helper])
+
+    assert helper.use_count == 0
+
+
+def test_python_test_method_does_not_mark_another_module_used(tmp_path: Path) -> None:
+    """An unresolved local call must not suppress a similarly named external keyword."""
+    external = _make_python_keyword("Create Sample", "other_module")
+    script = tmp_path / "test_widget.py"
+    script.write_text(
+        "class WidgetTests:\n    def test_create(self):\n        create_sample()\n",
+        encoding="utf8",
+    )
+
+    _count_python_imported_keyword_uses([script], [external])
+
+    assert external.use_count == 0
+
+
+def test_async_test_method_in_suffix_named_file_counts_local_helper(tmp_path: Path) -> None:
+    """Test-method entry points also include async methods in *_test.py modules."""
+    helper = _make_python_keyword("Create Sample", "widget_test")
+    script = tmp_path / "widget_test.py"
+    script.write_text(
+        "def create_sample():\n"
+        "    return 1\n"
+        "class WidgetTests:\n"
+        "    async def test_create(self):\n"
+        "        create_sample()\n",
+        encoding="utf8",
+    )
+
+    _count_python_imported_keyword_uses([script], [helper])
+
+    assert helper.use_count == 1
+
+
+def test_test_named_method_in_non_test_module_does_not_count(tmp_path: Path) -> None:
+    """A similarly named method in an ordinary library is not a test-runner entry point."""
+    helper = _make_python_keyword("Unused Helper", "widget")
+    script = tmp_path / "widget.py"
+    script.write_text(
+        "def unused_helper():\n"
+        "    return 1\n"
+        "class Widget:\n"
+        "    def test_something(self):\n"
+        "        unused_helper()\n",
+        encoding="utf8",
+    )
+
+    _count_python_imported_keyword_uses([script], [helper])
+
+    assert helper.use_count == 0

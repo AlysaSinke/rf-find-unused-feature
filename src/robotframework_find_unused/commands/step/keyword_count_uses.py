@@ -66,11 +66,7 @@ def _count_python_internal_keyword_uses(counted_keywords: "list[KeywordData]") -
     if len(keyword_lookup) == 0:
         return
 
-    reachable = set(
-        key
-        for key, kw in keyword_lookup.items()
-        if kw.use_count > 0
-    )
+    reachable = set(key for key, kw in keyword_lookup.items() if kw.use_count > 0)
     to_visit = [*reachable]
 
     while len(to_visit) > 0:
@@ -139,7 +135,9 @@ def _count_python_imported_keyword_uses(
         except SyntaxError:
             continue
 
-        visitor = _PythonImportedKeywordCallVisitor()
+        visitor = _PythonImportedKeywordCallVisitor(
+            is_test_file=file_path.name.startswith("test_") or file_path.name.endswith("_test.py"),
+        )
         visitor.visit(tree)
 
         for key in visitor.called_keywords:
@@ -174,37 +172,61 @@ def _count_python_imported_keyword_uses(
             if keyword.use_count == 0:
                 keyword.use_count = 1
 
+        _count_test_method_local_uses(visitor, file_library, keyword_lookup)
+
+
+def _count_test_method_local_uses(
+    visitor: "_PythonImportedKeywordCallVisitor",
+    file_library: str,
+    keyword_lookup: "dict[tuple[str, str], KeywordData]",
+) -> None:
+    reachable = visitor.test_method_calls & visitor.local_function_call_graph.keys()
+    to_visit = [*reachable]
+    while to_visit:
+        current = to_visit.pop()
+        for callee in visitor.local_function_call_graph.get(current, set()):
+            if callee not in reachable and callee in visitor.local_function_call_graph:
+                reachable.add(callee)
+                to_visit.append(callee)
+
+    for local_name in reachable:
+        keyword = keyword_lookup.get((file_library, local_name))
+        if keyword is not None and keyword.use_count == 0:
+            keyword.use_count = 1
+
 
 class _PythonImportedKeywordCallVisitor(ast.NodeVisitor):
     """Collect calls to imported functions and modules."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, is_test_file: bool = False) -> None:
         self.imported_names_to_library: dict[str, str] = {}
         self.imported_modules_to_library: dict[str, str] = {}
         self.called_keywords: set[tuple[str, str]] = set()
         self.local_called_keyword_names_normalized: set[str] = set()
         self.local_function_call_graph: dict[str, set[str]] = {}
+        self.test_method_calls: set[str] = set()
+        self._is_test_file = is_test_file
+        self._test_method_depth: int | None = None
         self._scope_depth = 0
         self._class_depth = 0
         self._current_local_function_stack: list[str] = []
 
     def visit_FunctionDef(self, node: ast.FunctionDef):  # noqa: N802
-        self._scope_depth += 1
-
-        if self._class_depth == 0:
-            function_name = normalize_keyword_name(node.name.replace("_", " "))
-            self.local_function_call_graph.setdefault(function_name, set())
-            self._current_local_function_stack.append(function_name)
-
-        self.generic_visit(node)
-
-        if self._class_depth == 0:
-            self._current_local_function_stack.pop()
-
-        self._scope_depth -= 1
+        self._visit_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):  # noqa: N802
+        self._visit_function(node)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        is_test_method = (
+            self._is_test_file
+            and self._class_depth == 1
+            and self._scope_depth == 1
+            and node.name.startswith("test")
+        )
         self._scope_depth += 1
+        if is_test_method:
+            self._test_method_depth = self._scope_depth
 
         if self._class_depth == 0:
             function_name = normalize_keyword_name(node.name.replace("_", " "))
@@ -216,6 +238,8 @@ class _PythonImportedKeywordCallVisitor(ast.NodeVisitor):
         if self._class_depth == 0:
             self._current_local_function_stack.pop()
 
+        if is_test_method:
+            self._test_method_depth = None
         self._scope_depth -= 1
 
     def visit_ClassDef(self, node: ast.ClassDef):  # noqa: N802
@@ -244,6 +268,14 @@ class _PythonImportedKeywordCallVisitor(ast.NodeVisitor):
             self.imported_names_to_library[alias_name] = library
 
     def visit_Call(self, node: ast.Call):  # noqa: N802
+        if (
+            self._test_method_depth == self._scope_depth
+            and self._test_method_depth is not None
+            and isinstance(node.func, ast.Name)
+            and node.func.id not in self.imported_names_to_library
+        ):
+            self.test_method_calls.add(normalize_keyword_name(node.func.id.replace("_", " ")))
+
         if self._scope_depth == 0 and isinstance(node.func, ast.Name):
             normalized_name = normalize_keyword_name(
                 node.func.id.replace("_", " "),

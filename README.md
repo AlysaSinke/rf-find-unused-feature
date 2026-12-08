@@ -39,6 +39,9 @@ This is a command-line tool.
 Walk through your `.robot`, `.resource`, `.feature`, and `.py` files. In those files, count how often each
 keyword is used (called). Keywords with 0 uses are logged.
 
+Python test methods in `test_*.py` and `*_test.py` are treated as entry points for
+calls to functions in the same module, including transitive helper calls.
+
 ```shell
 robotunused keywords
 ```
