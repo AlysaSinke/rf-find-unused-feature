@@ -4,6 +4,8 @@ CLI entry point
 
 # ruff: noqa: FBT001,D301
 
+import sys
+
 import click
 
 from robotframework_find_unused.__version__ import __version__
@@ -56,7 +58,7 @@ def cli():
     "-f",
     "--filter",
     default=None,
-    metavar="<GLOB>",
+    metavar="<GlobPattern>",
     type=click.UNPROCESSED,
     help="Only output keywords who's name match the glob pattern. Match without library prefix",
 )
@@ -115,7 +117,7 @@ def cli():
     "--verbose",
     default=False,
     count=True,
-    help="Show more log output. Can be used twice",
+    help="Show more log output. When provided twice: Show even more log output",
 )
 @click.argument("file_path", default=".")
 def keywords(  # noqa: PLR0913
@@ -188,6 +190,9 @@ def keywords(  # noqa: PLR0913
         pythonpath=pythonpath,
         verbose=verbose,
     )
+    # Empty argv to prevent libraries from trying to interpret robotunused arguments
+    sys.argv = [sys.argv[0]]
+
     reporter = KeywordCliReporter(options)
     command_keywords(options, reporter)
 
@@ -204,7 +209,7 @@ def keywords(  # noqa: PLR0913
     "-f",
     "--filter",
     default=None,
-    metavar="<GLOB>",
+    metavar="<GlobPattern>",
     type=click.UNPROCESSED,
     help=(
         "Only show variables who's name match the glob pattern. "
@@ -253,7 +258,7 @@ def keywords(  # noqa: PLR0913
     "--verbose",
     default=False,
     count=True,
-    help="Show more log output. Can be used twice",
+    help="Show more log output. When provided twice: Show even more log output",
 )
 @click.argument("file_path", default=".")
 def variables(  # noqa: PLR0913
@@ -342,6 +347,9 @@ def variables(  # noqa: PLR0913
         verbose=verbose,
         variable_data_root=variable_data_root,
     )
+    # Empty argv to prevent libraries from trying to interpret robotunused arguments
+    sys.argv = [sys.argv[0]]
+
     reporter = VariableCliReporter(options)
     command_variables(options, reporter)
 
@@ -358,7 +366,7 @@ def variables(  # noqa: PLR0913
     "-f",
     "--filter",
     default=None,
-    metavar="<GLOB>",
+    metavar="<GlobPattern>",
     type=click.UNPROCESSED,
     help="Only output keywords who's name match the glob pattern. Match without library prefix",
 )
@@ -399,7 +407,7 @@ def variables(  # noqa: PLR0913
     "--verbose",
     default=False,
     count=True,
-    help="Show more log output. Can be used twice",
+    help="Show more log output. When provided twice: Show even more log output",
 )
 @click.argument("file_path", default=".")
 def arguments(  # noqa: PLR0913
@@ -465,6 +473,9 @@ def arguments(  # noqa: PLR0913
         show_all_count=show_count,
         verbose=verbose,
     )
+    # Empty argv to prevent libraries from trying to interpret robotunused arguments
+    sys.argv = [sys.argv[0]]
+
     reporter = ArgumentCliReporter(options)
     command_arguments(options, reporter)
 
@@ -481,7 +492,7 @@ def arguments(  # noqa: PLR0913
     "-f",
     "--filter",
     default=None,
-    metavar="<GLOB>",
+    metavar="<GlobPattern>",
     type=click.UNPROCESSED,
     help="Only output keywords who's name match the glob pattern. Match without library prefix",
 )
@@ -520,9 +531,9 @@ def arguments(  # noqa: PLR0913
 @click.option(
     "-v",
     "--verbose",
-    default=False,
+    default=0,
     count=True,
-    help="Show more log output. Can be used twice",
+    help="Show more log output. When provided twice: Show even more log output",
 )
 @click.argument("file_path", default=".")
 def returns(  # noqa: PLR0913
@@ -571,6 +582,9 @@ def returns(  # noqa: PLR0913
         show_all_count=show_count,
         verbose=verbose,
     )
+    # Empty argv to prevent libraries from trying to interpret robotunused arguments
+    sys.argv = [sys.argv[0]]
+
     reporter = ReturnCliReporter(options)
     command_returns(options, reporter)
 
@@ -592,20 +606,22 @@ def returns(  # noqa: PLR0913
 )
 @click.option(
     "--tree-max-depth",
-    default=-1,
-    type=click.INT,
+    default=0,
+    type=click.IntRange(min=0, max_open=True),
     help="Only applies when using `--show-tree`. Maximum tree depth.",
 )
 @click.option(
     "--tree-max-height",
-    default=-1,
-    type=click.INT,
+    default=0,
+    type=click.IntRange(min=0, max_open=True),
     help="Only applies when using `--show-tree`. Maximum tree height.",
 )
 @click.option(
     "-f",
     "--filter",
-    metavar="<GLOB>",
+    default=None,
+    metavar="<GlobPattern>",
+    type=click.UNPROCESSED,
     help="Only output files who's path match the glob pattern",
 )
 @click.option(
@@ -661,9 +677,9 @@ def returns(  # noqa: PLR0913
 @click.option(
     "-v",
     "--verbose",
-    default=False,
+    default=0,
     count=True,
-    help="Show more log output. Can be used twice",
+    help="Show more log output. When provided twice: Show even more log output",
 )
 @click.argument("file_path", default=".")
 def files(  # noqa: PLR0913
@@ -762,6 +778,9 @@ def files(  # noqa: PLR0913
         source_path=file_path,
         pythonpath=pythonpath,
     )
+    # Empty argv to prevent libraries from trying to interpret robotunused arguments
+    sys.argv = [sys.argv[0]]
+
     reporter = FileCliReporter(options)
     command_files(options, reporter)
 

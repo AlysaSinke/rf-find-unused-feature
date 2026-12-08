@@ -1,6 +1,6 @@
 [project]
 name = "robotframework-find-unused"
-version = "0.9.0"
+version = "0.9.1"
 description = "Find unused parts of your Robot Framework project"
 readme = "README.md"
 authors = [{ name = "Sander van Beek" }]
@@ -25,12 +25,13 @@ dependencies = [
 [dependency-groups]
 dev = [
     "ruff (>=0.9.1,<0.10.0)",
-    "pytest (>=8.3.4,<9.0.0)",
+    "pytest>=9.1.1,<10.0.0",
     "pytest-xdist (>=3.8.0,<4.0.0)",
     "pyyaml (>=6.0.3,<7.0.0)",
     "packaging>=25.0",
     "invoke>=2.2.1",
     "robotframework-cache>=1.3.0",
+    "ty>=0.0.65",
 ]
 
 [project.urls]
@@ -49,6 +50,9 @@ addopts = ["--import-mode=importlib"]
 # Only the `robot` fixture folders of the acceptance tests hold non-test python files.
 norecursedirs = ['test/atest/*/*/robot', 'src', 'test/projects']
 python_files = ['test/**/*.py']
+
+[tool.ty.src]
+exclude = ["test/projects/**"]
 
 [tool.ruff]
 line-length = 100

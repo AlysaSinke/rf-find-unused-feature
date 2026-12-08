@@ -47,6 +47,7 @@ def build(c: Context):
             test,
             build_source,
             build_gifs,
+            build_readme,
         ),
     )
 
@@ -85,6 +86,11 @@ def build_gifs(c: Context):
 
 
 @task
+def build_readme(c: Context):
+    c.run("uv run python ./docs/build/readme_builder.py")
+
+
+@task
 def update_submodules(c: Context):
     print("Updating submodules")
     c.run("git submodule update --init --recursive")
@@ -96,6 +102,7 @@ def update_submodules(c: Context):
 @task
 def lint(c: Context):
     c.run("uv run ruff check")
+    c.run("uv run ty check")
 
 
 @task
@@ -109,6 +116,7 @@ ns = Collection(
     build,
     build_gifs,
     build_source,
+    build_readme,
     set_version,
     set_version_pyproject,
     set_version_python,
@@ -137,14 +145,16 @@ def _run_multiple_tasks(
     print(f"Running {len(tasks)} tasks...")
 
     for t in tasks:
+        t_name = str(getattr(t, "__name__", "[unknown]"))
+
         print()
-        print("--- task " + t.__name__ + " ---")
+        print("--- task " + t_name + " ---")
         print()
 
         try:
             t(c, *args, **kwargs)
         except Exception:
-            print("FAILED task " + t.__name__)
+            print("FAILED task " + t_name)
             raise
 
     print()
