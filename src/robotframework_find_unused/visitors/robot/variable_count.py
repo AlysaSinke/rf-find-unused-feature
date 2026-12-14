@@ -57,6 +57,7 @@ class RobotVisitorVariableUses(ModelVisitor):
     _pattern_dynamic_name_template_raw = re.compile(
         r"^[\$@&%]\{(.*)\$\{([^{}]+)\}(.*)\}$",
     )
+    _pattern_selector_case_conversion = re.compile(r"\.(?:lower|upper|casefold)\(\)$")
 
     def __init__(
         self,
@@ -628,7 +629,9 @@ class RobotVisitorVariableUses(ModelVisitor):
         for selector in selectors:
             before, remaining = remaining.split(selector, maxsplit=1)
             parts.append(normalize_variable_name(before, strip_decoration=False))
-            names.append(normalize_variable_name(selector))
+            names.append(
+                self._pattern_selector_case_conversion.sub("", normalize_variable_name(selector)),
+            )
         parts.append(normalize_variable_name(remaining, strip_decoration=False))
 
         if all(self._is_runtime_selector_template(name) for name in names) and not any(

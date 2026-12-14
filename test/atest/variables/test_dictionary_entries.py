@@ -201,6 +201,31 @@ def test_entry_uses_remain_scoped_to_their_definition_files(tmp_path: Path) -> N
     assert "./second/values.yaml\n        2: ${widget}[nl]" in result.output
 
 
+@pytest.mark.parametrize("conversion", ["", ".lower()", ".upper()", ".casefold()"])
+def test_dynamic_dictionary_root_with_runtime_key(tmp_path: Path, conversion: str) -> None:
+    """Case conversions on a second selector must not hide a used dictionary root."""
+    (tmp_path / "values.yaml").write_text(
+        "alpha filter:\n  nl: first\n  be: second\nbeta filter:\n  nl: third\n",
+        encoding="utf8",
+    )
+    (tmp_path / "example.feature").write_text(
+        'Feature: Example\n  Scenario: Example\n    Given I select "alpha"\n',
+        encoding="utf8",
+    )
+    (tmp_path / "actions.resource").write_text(
+        "*** Settings ***\nVariables    values.yaml\n"
+        '*** Keywords ***\nI Select "${kind}"\n'
+        f"    Log    ${{${{kind}} filter.${{ENTITY{conversion}}}}}\n",
+        encoding="utf8",
+    )
+
+    result = CliRunner().invoke(cli, ["variables", str(tmp_path)])
+
+    assert result.exit_code == 1, result.output
+    assert "4: &{beta filter}" in result.output
+    assert "alpha filter" not in result.output
+
+
 def test_unused_dictionary_is_reported_once_and_labels_remain_correct(tmp_path: Path) -> None:
     """Do not count unused children as extra top-level definitions for file-level labels."""
     (tmp_path / "values.yaml").write_text("widget:\n  nl: first\n  en: second\n", encoding="utf8")
